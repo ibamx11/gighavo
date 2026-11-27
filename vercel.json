@@ -1,0 +1,10 @@
+{
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "pogoda-weather.vercel.app" }],
+      "destination": "https://gighavo.vercel.app/:path*",
+      "permanent": true
+    }
+  ]
+}
