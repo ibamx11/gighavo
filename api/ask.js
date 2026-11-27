@@ -173,6 +173,67 @@ function contextNote(ctx) {
     `(lat ${Number(c.lat).toFixed(3)}, lon ${Number(c.lon).toFixed(3)}). Today in the user's browser: ${String(ctx.today || "").slice(0, 10)}.`;
 }
 
+// ---------------- free provider (any OpenAI-compatible API) ----------------
+// Configure on Vercel: AI_BASE_URL (…/chat/completions), AI_KEY, AI_MODEL.
+// e.g. Google Gemini free tier: https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
+// Without a key it falls back to Pollinations' anonymous tier (very rate-limited).
+const FREE_URL = process.env.AI_BASE_URL || "https://text.pollinations.ai/openai";
+const FREE_KEY = process.env.AI_KEY || "";
+const FREE_MODEL = process.env.AI_MODEL || "openai";
+const FREE_TOOLS = TOOLS.map((tl) => ({ type: "function", function: { name: tl.name, description: tl.description, parameters: tl.input_schema } }));
+
+// Drop any promotional footer a free tier may append
+const clean = (s) => String(s || "").split(/\n-{3,}\s*\n/)[0].replace(/\n*\**(Sponsor|Ad|Реклама)\b[\s\S]*$/i, "").trim();
+
+async function freeCall(body) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const r = await fetch(FREE_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(FREE_KEY ? { authorization: `Bearer ${FREE_KEY}` } : {}) },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(40000),
+    });
+    if (r.ok) return r.json();
+    if (r.status === 402) throw Object.assign(new Error("free tier limit"), { status: 429 });
+    if (r.status !== 429 && r.status < 500) throw Object.assign(new Error(`free ${r.status}: ${(await r.text()).slice(0, 200)}`), { status: r.status });
+    await new Promise((res) => setTimeout(res, 2500 * (attempt + 1)));
+  }
+  throw Object.assign(new Error("free provider busy"), { status: 429 });
+}
+
+async function askFree(history, ctx, lang) {
+  const msgs = [{ role: "system", content: systemPrompt({ ...ctx, lang }) }, ...history];
+  const used = [];
+  try {
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+      const j = await freeCall({ model: FREE_MODEL, messages: msgs, tools: FREE_TOOLS, tool_choice: round < MAX_TOOL_ROUNDS ? "auto" : "none" });
+      const msg = j.choices?.[0]?.message;
+      if (!msg) throw new Error("empty response");
+      const calls = msg.tool_calls || [];
+      if (calls.length && round < MAX_TOOL_ROUNDS) {
+        msgs.push({ role: "assistant", content: msg.content || "", tool_calls: calls });
+        const results = await Promise.all(calls.map(async (c) => {
+          used.push(c.function?.name);
+          let out;
+          try {
+            const args = JSON.parse(c.function?.arguments || "{}");
+            out = JSON.stringify(await runTool(c.function?.name, args, lang));
+          } catch (e) { out = `Error: ${e.message}`; }
+          return { role: "tool", tool_call_id: c.id, content: out };
+        }));
+        msgs.push(...results);
+        continue;
+      }
+      const text = clean(msg.content);
+      return json({ reply: text || null, tools: used, provider: "free" });
+    }
+    return json({ error: "too_many_steps" }, 500);
+  } catch (e) {
+    console.error("free ask failed", e?.status, e?.message);
+    return json({ error: e?.status === 429 ? "busy" : "upstream" }, e?.status === 429 ? 429 : 502);
+  }
+}
+
 // ---------------- handler ----------------
 export async function POST(request) {
   let body;
@@ -188,6 +249,9 @@ export async function POST(request) {
   messages[messages.length - 1] = { role: "user", content: `${contextNote(ctx)}\n\n${messages.at(-1).content}` };
 
   if (!(await allowed(request))) return json({ error: "rate_limited" }, 429);
+
+  // Default: free keyless provider. Set AI_PROVIDER=claude on Vercel (after enabling AI Gateway billing) to use Claude.
+  if (process.env.AI_PROVIDER !== "claude") return askFree(messages, ctx, lang);
 
   const apiKey = process.env.AI_GATEWAY_API_KEY || request.headers.get("x-vercel-oidc-token") || process.env.VERCEL_OIDC_TOKEN;
   if (!apiKey) return json({ error: "not_configured" }, 503);
