@@ -1,0 +1,9 @@
+{
+  "name": "gighavo",
+  "private": true,
+  "type": "module",
+  "description": "GigHavo weather site: static frontend + one Vercel Function (api/ask.js) for the AI assistant",
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.8.0"
+  }
+}

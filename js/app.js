@@ -10,8 +10,10 @@ import mapPage from "./pages/map.js";
 import globe from "./pages/globe.js";
 import compare from "./pages/compare.js";
 import air from "./pages/air.js";
+import history from "./pages/history.js";
+import { initAssistant, relabel } from "./assistant.js";
 
-const ROUTES = { "/": now, "/forecast": forecast, "/map": mapPage, "/globe": globe, "/compare": compare, "/air": air };
+const ROUTES = { "/": now, "/forecast": forecast, "/map": mapPage, "/globe": globe, "/compare": compare, "/air": air, "/history": history };
 const LIVE_UPDATE = new Set([mapPage, globe]); // pages that update in place on city change
 const DEV = deviceId();
 const view = $("view");
@@ -245,7 +247,7 @@ panel.addEventListener("click", (e) => {
   const l = e.target.closest("[data-lang]"), u = e.target.closest("[data-unit]");
   if (l && l.dataset.lang !== lang) {
     setLang(l.dataset.lang);
-    renderSettings(); moveIndicator(); stampUpdated();
+    renderSettings(); moveIndicator(); stampUpdated(); relabel();
     render({ transition: true, force: true });
   } else if (u && u.dataset.unit !== getUnit()) {
     setUnit(u.dataset.unit); ctx.prevTemp = null;
@@ -274,6 +276,7 @@ setInterval(() => { if (state.city && !document.hidden) loadCity(state.city); },
   updateNav();
   initTilt();
   initParallax();
+  initAssistant();
   await loadFavorites().catch(() => {});
   loadPopular();
   const fromLink = cityFromHash();
