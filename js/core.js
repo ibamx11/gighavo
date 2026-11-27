@@ -1,8 +1,11 @@
-// GigHavo — shared core: utils, API, icons, state
+// GigHavo — shared core: utils, units, API, icons, state
+import { t, lang, locale, dirs } from "./i18n.js";
+export { t };
+
 export const CFG = window.APP_CONFIG || {};
 export const $ = (id) => document.getElementById(id);
-export const DEFAULT_CITY = { name: "Ташкент", country: "Узбекистан", admin: "", lat: 41.2646, lon: 69.2163 };
 export const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const defaultCity = () => ({ name: { ru: "Ташкент", en: "Tashkent", uz: "Toshkent" }[lang], country: { ru: "Узбекистан", en: "Uzbekistan", uz: "O‘zbekiston" }[lang], admin: "", lat: 41.2646, lon: 69.2163 });
 
 // ---------- storage ----------
 export const store = {
@@ -29,78 +32,95 @@ export async function rpc(fn, args) {
     body: JSON.stringify(args || {}),
   });
   if (!r.ok) throw new Error(`${fn}: ${r.status}`);
-  const t = await r.text();
-  return t ? JSON.parse(t) : null;
+  const txt = await r.text();
+  return txt ? JSON.parse(txt) : null;
 }
+
+// ---------- units ----------
+let unit = store.get("unit", "C");
+export const getUnit = () => unit;
+export const setUnit = (u) => { unit = u === "F" ? "F" : "C"; store.set("unit", unit); };
+/** convert a Celsius value to the selected unit */
+export const conv = (c) => (unit === "F" ? c * 9 / 5 + 32 : c);
+/** convert a Celsius *difference* */
+export const convD = (d) => (unit === "F" ? d * 9 / 5 : d);
+export const round = (n) => Math.round(n);
+export const fmtT = (c) => `${round(conv(c)) || 0}°`;
+export const pressure = (hpa) => (lang === "en" ? round(hpa) : round(hpa * 0.750062));
+export const pressureLevel = (hpa) => (hpa > 1020 ? "p_high" : hpa < 1000 ? "p_low" : "p_norm");
 
 // ---------- formatting ----------
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-export const round = (n) => Math.round(n);
-export const fmtT = (n) => `${round(n) || 0}°`;
 export const hhmm = (iso) => iso.slice(11, 16);
-export function dayName(dateStr, i) {
-  if (i === 0) return "Сегодня";
-  if (i === 1) return "Завтра";
-  const s = new Date(dateStr + "T12:00:00").toLocaleDateString("ru-RU", { weekday: "short" });
-  return s.charAt(0).toUpperCase() + s.slice(1);
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+// Uzbek (Latin) names — many browsers lack full Intl data for "uz"
+const UZ_W = ["Yakshanba", "Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba"];
+const UZ_WS = ["Yak", "Du", "Se", "Chor", "Pay", "Ju", "Sha"];
+const UZ_M = ["yan", "fev", "mar", "apr", "may", "iyun", "iyul", "avg", "sen", "okt", "noy", "dek"];
+const dt = (s) => new Date(s.slice(0, 10) + "T12:00:00");
+export function dayName(dateStr, i, short = false) {
+  if (i === 0) return t(short ? "today_s" : "today");
+  if (i === 1) return t(short ? "tomorrow_s" : "tomorrow");
+  if (lang === "uz") return UZ_WS[dt(dateStr).getDay()];
+  return cap(dt(dateStr).toLocaleDateString(locale(), { weekday: "short" }).replace(".", ""));
 }
-export const dayDate = (d) => new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
-export const weekdayLong = (d) => {
-  const s = new Date(d + "T12:00:00").toLocaleDateString("ru-RU", { weekday: "long" });
-  return s.charAt(0).toUpperCase() + s.slice(1);
-};
-export function windDir(deg) { return ["С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ"][Math.round(deg / 45) % 8]; }
+export const dayDate = (d) => (lang === "uz" ? `${dt(d).getDate()} ${UZ_M[dt(d).getMonth()]}` : dt(d).toLocaleDateString(locale(), { day: "numeric", month: "short" }));
+export const weekdayLong = (d) => (lang === "uz" ? UZ_W[dt(d).getDay()] : cap(dt(d).toLocaleDateString(locale(), { weekday: "long" })));
+export const windDir = (deg) => dirs()[Math.round(deg / 45) % 8];
 export function dayLength(a, b) {
   const m = (Date.parse(b) - Date.parse(a)) / 60000;
-  return `${Math.floor(m / 60)} ч ${round(m % 60)} мин`;
+  return t("daylen", { h: Math.floor(m / 60), m: round(m % 60) });
 }
 export function nowIndex(w) {
   const k = w.current.time.slice(0, 13);
-  const i = w.hourly.time.findIndex((t) => t.slice(0, 13) === k);
+  const i = w.hourly.time.findIndex((x) => x.slice(0, 13) === k);
   return i < 0 ? 0 : i;
 }
 export const sameCity = (a, b) => a && b && Math.abs(a.lat - b.lat) < 0.01 && Math.abs(a.lon - b.lon) < 0.01;
 
 let toastTimer;
 export function toast(msg) {
-  const t = $("toast");
-  t.textContent = msg; t.hidden = false;
-  t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
+  const el = $("toast");
+  el.textContent = msg; el.hidden = false;
+  el.classList.remove("show"); void el.offsetWidth; el.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), 3200);
+  toastTimer = setTimeout(() => (el.hidden = true), 3200);
 }
 
 export function animateNumber(el, to, { suffix = "", dur = 700, decimals = 0 } = {}) {
   const from = parseFloat(el.dataset.v ?? to);
   el.dataset.v = to;
-  if (reduceMotion || from === to) { el.textContent = (decimals ? to.toFixed(decimals) : (round(to) || 0)) + suffix; return; }
+  const fmt = (v) => (decimals ? v.toFixed(decimals) : (round(v) || 0)) + suffix;
+  if (reduceMotion || from === to) { el.textContent = fmt(to); return; }
   const t0 = performance.now();
-  const step = (t) => {
-    const p = Math.min((t - t0) / dur, 1);
+  const step = (now) => {
+    const p = Math.min((now - t0) / dur, 1);
     const e = 1 - Math.pow(1 - p, 3);
-    const v = from + (to - from) * e;
-    el.textContent = (decimals ? v.toFixed(decimals) : (round(v) || 0)) + suffix;
+    el.textContent = fmt(from + (to - from) * e);
     if (p < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 }
 
+/** temperature (°C) → color for maps/globe */
+export function tempColor(c) {
+  const stops = [[-35, [94, 96, 206]], [-15, [78, 168, 222]], [0, [142, 202, 230]], [10, [149, 213, 178]], [20, [255, 210, 90]], [30, [255, 140, 66]], [42, [230, 57, 70]]];
+  if (c <= stops[0][0]) return `rgb(${stops[0][1]})`;
+  for (let i = 1; i < stops.length; i++) {
+    if (c <= stops[i][0]) {
+      const [a, ca] = stops[i - 1], [b, cb] = stops[i], f = (c - a) / (b - a);
+      return `rgb(${ca.map((v, k) => round(v + (cb[k] - v) * f)).join(",")})`;
+    }
+  }
+  return `rgb(${stops.at(-1)[1]})`;
+}
+
 // ---------- weather codes ----------
-const WMO = {
-  0: ["Ясно", "clear"], 1: ["Преимущественно ясно", "clear"], 2: ["Переменная облачность", "partly"], 3: ["Пасмурно", "cloudy"],
-  45: ["Туман", "fog"], 48: ["Изморозь, туман", "fog"],
-  51: ["Слабая морось", "drizzle"], 53: ["Морось", "drizzle"], 55: ["Сильная морось", "drizzle"],
-  56: ["Ледяная морось", "drizzle"], 57: ["Сильная ледяная морось", "drizzle"],
-  61: ["Небольшой дождь", "rain"], 63: ["Дождь", "rain"], 65: ["Сильный дождь", "rain"],
-  66: ["Ледяной дождь", "rain"], 67: ["Сильный ледяной дождь", "rain"],
-  71: ["Небольшой снег", "snow"], 73: ["Снег", "snow"], 75: ["Сильный снег", "snow"], 77: ["Снежная крупа", "snow"],
-  80: ["Небольшой ливень", "rain"], 81: ["Ливень", "rain"], 82: ["Сильный ливень", "rain"],
-  85: ["Снегопад", "snow"], 86: ["Сильный снегопад", "snow"],
-  95: ["Гроза", "storm"], 96: ["Гроза с градом", "storm"], 99: ["Сильная гроза с градом", "storm"],
-};
-export const wmo = (c) => WMO[c] || ["—", "cloudy"];
+const KIND = { 0: "clear", 1: "clear", 2: "partly", 3: "cloudy", 45: "fog", 48: "fog", 51: "drizzle", 53: "drizzle", 55: "drizzle", 56: "drizzle", 57: "drizzle",
+  61: "rain", 63: "rain", 65: "rain", 66: "rain", 67: "rain", 71: "snow", 73: "snow", 75: "snow", 77: "snow", 80: "rain", 81: "rain", 82: "rain", 85: "snow", 86: "snow", 95: "storm", 96: "storm", 99: "storm" };
+export const wmo = (c) => (KIND[c] ? [t("wmo_" + c), KIND[c]] : ["—", "cloudy"]);
 const SEVERITY = { clear: 0, partly: 1, cloudy: 2, fog: 3, drizzle: 4, rain: 5, snow: 6, storm: 7 };
-export const severity = (c) => SEVERITY[wmo(c)[1]] ?? 0;
+export const severity = (c) => SEVERITY[KIND[c] || "cloudy"];
 
 // ---------- animated SVG icons ----------
 const SUN = `<g class="i-sun"><circle cx="32" cy="32" r="11" fill="#FFD25A"/><g class="i-rays" stroke="#FFD25A" stroke-width="3.5" stroke-linecap="round">
@@ -117,7 +137,7 @@ const bolt = `<path class="i-bolt" d="M34 44l-7 11h6l-3 8 10-13h-6l4-6z" fill="#
 const fogLines = `<g stroke="#fff" stroke-width="3.5" stroke-linecap="round" opacity=".9"><path class="i-fog" d="M12 26h40M14 42h38"/><path class="i-fog i-fog2" d="M8 34h44M18 50h30"/></g>`;
 
 export function icon(code, isDay = 1, anim = false) {
-  const kind = wmo(code)[1];
+  const kind = KIND[code] || "cloudy";
   const sky = isDay ? SUN : MOON;
   let body;
   switch (kind) {
@@ -144,12 +164,12 @@ export const ICO = {
   cloud: `<svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9z"/></svg>`,
   leaf: `<svg viewBox="0 0 24 24"><path d="M5 19c0-9 6-14 15-14 0 9-5 15-14 15"/><path d="M5 19l8-8"/></svg>`,
   umbrella: `<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 18 0zM12 12v7a2 2 0 0 0 4 0"/></svg>`,
-  thermo: `<svg viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/></svg>`,
+  share: `<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>`,
 };
 
-// ---------- theme + sky particles ----------
+// ---------- theme + layered (parallax) sky ----------
 export function setTheme(code, isDay) {
-  const kind = wmo(code)[1];
+  const kind = KIND[code] || "cloudy";
   let theme;
   if (kind === "storm") theme = "storm";
   else if (kind === "rain" || kind === "drizzle") theme = "rain";
@@ -163,35 +183,31 @@ export function setTheme(code, isDay) {
   if (meta) meta.content = getComputedStyle(document.body).getPropertyValue("--bg1").trim() || "#1e3c72";
 
   const rnd = (a, b) => a + Math.random() * (b - a);
-  let html = "";
+  const L = ["", "", ""]; // far, mid, near
+  const pick = () => (Math.random() < 0.45 ? 0 : Math.random() < 0.6 ? 1 : 2);
   if (theme === "rain" || theme === "storm") {
     const n = code >= 63 ? 90 : 45;
-    for (let i = 0; i < n; i++)
-      html += `<span class="drop" style="left:${rnd(0, 100)}%;animation-duration:${rnd(0.5, 0.9)}s;animation-delay:-${rnd(0, 1)}s;opacity:${rnd(0.3, 0.8)}"></span>`;
-    if (theme === "storm") html += `<span class="flash"></span>`;
+    for (let i = 0; i < n; i++) { const d = pick(); L[d] += `<span class="drop d${d}" style="left:${rnd(0, 100)}%;animation-duration:${rnd(0.5, 0.9) / (1 + d * 0.25)}s;animation-delay:-${rnd(0, 1)}s;opacity:${0.25 + d * 0.22}"></span>`; }
+    if (theme === "storm") L[0] += `<span class="flash"></span>`;
   } else if (theme === "snow") {
-    for (let i = 0; i < 70; i++) {
-      const s = rnd(2, 6);
-      html += `<span class="flake" style="left:${rnd(-5, 100)}%;width:${s}px;height:${s}px;animation-duration:${rnd(6, 14)}s;animation-delay:-${rnd(0, 14)}s"></span>`;
-    }
+    for (let i = 0; i < 80; i++) { const d = pick(); const s = 2 + d * 2 + rnd(0, 2); L[d] += `<span class="flake" style="left:${rnd(-5, 100)}%;width:${s}px;height:${s}px;animation-duration:${rnd(9, 15) / (1 + d * 0.4)}s;animation-delay:-${rnd(0, 14)}s;filter:blur(${d === 2 ? 1 : 0}px)"></span>`; }
   } else if (theme.endsWith("night")) {
-    for (let i = 0; i < 70; i++)
-      html += `<span class="star" style="left:${rnd(0, 100)}%;top:${rnd(0, 65)}%;animation-delay:-${rnd(0, 3)}s;opacity:${rnd(0.3, 1)}"></span>`;
-    html += `<span class="shooting"></span>`;
+    for (let i = 0; i < 80; i++) { const d = pick(); L[d] += `<span class="star" style="left:${rnd(0, 100)}%;top:${rnd(0, 70)}%;width:${1 + d}px;height:${1 + d}px;animation-delay:-${rnd(0, 3)}s;opacity:${rnd(0.3, 1)}"></span>`; }
+    L[0] += `<span class="shooting"></span>`;
   } else if (theme === "clear-day") {
-    html += `<span class="sunglow"></span>`;
+    L[0] += `<span class="sunglow"></span>`;
+    for (let i = 0; i < 3; i++) L[2] += `<span class="bokeh" style="left:${rnd(10, 90)}%;top:${rnd(5, 70)}%;width:${rnd(60, 160)}px;height:${rnd(60, 160)}px;animation-delay:-${rnd(0, 8)}s"></span>`;
   }
   if (theme.startsWith("cloudy") || theme === "rain" || theme === "storm" || theme === "fog") {
-    for (let i = 0; i < 4; i++)
-      html += `<span class="sky-cloud" style="top:${rnd(2, 40)}%;animation-duration:${rnd(60, 110)}s;animation-delay:-${rnd(0, 100)}s;transform:scale(${rnd(0.7, 1.4)})"></span>`;
+    for (let i = 0; i < 6; i++) { const d = i % 3; L[d] += `<span class="sky-cloud c${d}" style="top:${rnd(2, 45)}%;animation-duration:${rnd(70, 120) / (1 + d * 0.5)}s;animation-delay:-${rnd(0, 100)}s"></span>`; }
   }
-  $("particles").innerHTML = html;
+  $("particles").innerHTML = L.map((h, i) => `<div class="layer l${i}">${h}</div>`).join("");
 }
 
 // ---------- API (with 10-min cache) ----------
 const cache = new Map();
 const TTL = 10 * 60 * 1000;
-async function cached(key, fn) {
+function cached(key, fn) {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.t < TTL) return hit.p;
   const p = fn().catch((e) => { cache.delete(key); throw e; });
@@ -206,12 +222,22 @@ export function fetchWeather(lat, lon) {
     u.search = new URLSearchParams({
       latitude: lat, longitude: lon, timezone: "auto", forecast_days: "14", wind_speed_unit: "ms",
       current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,dew_point_2m",
-      hourly: "temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,is_day,uv_index,wind_speed_10m,wind_gusts_10m,relative_humidity_2m",
-      daily: "weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,uv_index_max,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant",
+      hourly: "temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,is_day,uv_index,wind_speed_10m,wind_gusts_10m,relative_humidity_2m,snowfall,visibility",
+      daily: "weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,uv_index_max,precipitation_probability_max,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant",
     });
     const r = await fetch(u);
     if (!r.ok) throw new Error("weather " + r.status);
     return r.json();
+  });
+}
+/** current conditions for many points in one request */
+export function fetchMany(points) {
+  return cached("m" + points.map((p) => k(p.lat, p.lon)).join("|"), async () => {
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${points.map((p) => p.lat).join(",")}&longitude=${points.map((p) => p.lon).join(",")}&current=temperature_2m,weather_code,is_day&timezone=auto`;
+    const r = await fetch(u);
+    if (!r.ok) throw new Error("many " + r.status);
+    const j = await r.json();
+    return Array.isArray(j) ? j : [j];
   });
 }
 export function fetchAir(lat, lon) {
@@ -224,7 +250,7 @@ export function fetchAir(lat, lon) {
   }).catch(() => null);
 }
 export async function geocode(q) {
-  const u = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=7&language=ru&format=json`;
+  const u = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=7&language=${lang}&format=json`;
   const r = await fetch(u);
   if (!r.ok) return [];
   const j = await r.json();
@@ -232,32 +258,29 @@ export async function geocode(q) {
 }
 export async function reverseGeocode(lat, lon) {
   try {
-    const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=ru`);
+    const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=${lang}`);
     const j = await r.json();
-    return { name: j.city || j.locality || j.principalSubdivision || "Точка на карте", country: j.countryName || "", admin: j.principalSubdivision || "" };
-  } catch { return { name: "Точка на карте", country: "", admin: "" }; }
+    return { name: j.city || j.locality || j.principalSubdivision || t("map_point"), country: j.countryName || "", admin: j.principalSubdivision || "" };
+  } catch { return { name: t("map_point"), country: "", admin: "" }; }
 }
 
-// ---------- AQI helpers ----------
+// ---------- AQI / UV helpers ----------
+const AQ_COLORS = ["#4cd48a", "#a8e05f", "#ffd25a", "#ff9f43", "#ff5e57", "#b36bff"];
 export function aqiLevel(a) {
-  if (a == null) return { label: "Нет данных", color: "#9aa7b8", advice: "" };
-  if (a <= 20) return { label: "Отличное", color: "#4cd48a", advice: "Идеально для прогулок и спорта на улице." };
-  if (a <= 40) return { label: "Хорошее", color: "#a8e05f", advice: "Можно спокойно гулять и проветривать помещения." };
-  if (a <= 60) return { label: "Умеренное", color: "#ffd25a", advice: "Чувствительным людям стоит сократить долгие нагрузки на улице." };
-  if (a <= 80) return { label: "Плохое", color: "#ff9f43", advice: "Ограничьте активность на улице, особенно детям и пожилым." };
-  if (a <= 100) return { label: "Очень плохое", color: "#ff5e57", advice: "Лучше оставаться в помещении, закройте окна, используйте очиститель воздуха." };
-  return { label: "Опасное", color: "#b36bff", advice: "Избегайте выхода на улицу. При необходимости — маска FFP2/N95." };
+  if (a == null) return { label: t("no_data"), color: "#9aa7b8", advice: "" };
+  const i = a <= 20 ? 1 : a <= 40 ? 2 : a <= 60 ? 3 : a <= 80 ? 4 : a <= 100 ? 5 : 6;
+  return { label: t("aq_" + i), color: AQ_COLORS[i - 1], advice: t("aqa_" + i) };
 }
 export function uvLevel(u) {
-  if (u < 3) return ["Низкий", "#6fdc8c"];
-  if (u < 6) return ["Умеренный", "#ffd25a"];
-  if (u < 8) return ["Высокий", "#ff9f43"];
-  if (u < 11) return ["Очень высокий", "#ff5e57"];
-  return ["Экстремальный", "#b36bff"];
+  if (u < 3) return [t("uv_low"), "#6fdc8c"];
+  if (u < 6) return [t("uv_mod"), "#ffd25a"];
+  if (u < 8) return [t("uv_high"), "#ff9f43"];
+  if (u < 11) return [t("uv_vhigh"), "#ff5e57"];
+  return [t("uv_ext"), "#b36bff"];
 }
 
 // ---------- app state (tiny event bus) ----------
-export const state = { city: null, weather: null, air: null, favorites: [], loading: false };
+export const state = { city: null, weather: null, air: null, favorites: [] };
 const listeners = new Set();
 export const onChange = (fn) => (listeners.add(fn), () => listeners.delete(fn));
 export const emit = () => listeners.forEach((fn) => fn(state));
