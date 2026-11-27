@@ -66,7 +66,7 @@ const WMO = { 0: "clear", 1: "mainly clear", 2: "partly cloudy", 3: "overcast", 
   95: "thunderstorm", 96: "thunderstorm with hail", 99: "thunderstorm with hail" };
 
 const getJSON = async (url) => {
-  const r = await fetch(url, { signal: AbortSignal.timeout(12000) });
+  const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
   if (!r.ok) throw new Error(`HTTP ${r.status} from ${new URL(url).host}`);
   return r.json();
 };
@@ -115,10 +115,12 @@ async function runTool(name, input, lang) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e)) throw new Error("Dates must be YYYY-MM-DD");
     if ((Date.parse(e) - Date.parse(s)) / 864e5 > 62 || Date.parse(e) < Date.parse(s)) throw new Error("Range must be 1-62 days");
     const vars = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max";
-    const arch = await getJSON(`https://archive-api.open-meteo.com/v1/archive?latitude=${p.lat}&longitude=${p.lon}&start_date=${s}&end_date=${e}&timezone=auto&wind_speed_unit=ms&daily=${vars}`);
+    // observed days + climate normal (1991-2020) fetched in parallel
+    const [arch, norm] = await Promise.all([
+      getJSON(`https://archive-api.open-meteo.com/v1/archive?latitude=${p.lat}&longitude=${p.lon}&start_date=${s}&end_date=${e}&timezone=auto&wind_speed_unit=ms&daily=${vars}`),
+      getJSON(`https://archive-api.open-meteo.com/v1/archive?latitude=${p.lat}&longitude=${p.lon}&start_date=1991-01-01&end_date=2020-12-31&timezone=auto&daily=temperature_2m_max,temperature_2m_min,precipitation_sum`),
+    ]);
     const d = arch.daily;
-    // climate normal for the same calendar days (1991-2020)
-    const norm = await getJSON(`https://archive-api.open-meteo.com/v1/archive?latitude=${p.lat}&longitude=${p.lon}&start_date=1991-01-01&end_date=2020-12-31&timezone=auto&daily=temperature_2m_max,temperature_2m_min,precipitation_sum`);
     const md = new Set(d.time.map((t) => t.slice(5)));
     const sel = norm.daily.time.map((t, i) => [t.slice(5), i]).filter(([m]) => md.has(m)).map(([, i]) => i);
     const avg = (arr) => { const v = sel.map((i) => arr[i]).filter((x) => x != null); return v.length ? +(v.reduce((a, b) => a + b, 0) / v.length).toFixed(1) : null; };
@@ -179,34 +181,46 @@ function contextNote(ctx) {
 // Without a key it falls back to Pollinations' anonymous tier (very rate-limited).
 const FREE_URL = process.env.AI_BASE_URL || "https://text.pollinations.ai/openai";
 const FREE_KEY = process.env.AI_KEY || "";
-const FREE_MODEL = process.env.AI_MODEL || "openai";
+// Comma-separated list: the first model is preferred, the next ones are fallbacks (overload / timeout).
+const FREE_MODELS = (process.env.AI_MODEL || "openai").split(",").map((s) => s.trim()).filter(Boolean);
 const FREE_TOOLS = TOOLS.map((tl) => ({ type: "function", function: { name: tl.name, description: tl.description, parameters: tl.input_schema } }));
 
 // Drop any promotional footer a free tier may append
 const clean = (s) => String(s || "").split(/\n-{3,}\s*\n/)[0].replace(/\n*\**(Sponsor|Ad|Реклама)\b[\s\S]*$/i, "").trim();
 
-async function freeCall(body) {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const r = await fetch(FREE_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(FREE_KEY ? { authorization: `Bearer ${FREE_KEY}` } : {}) },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(40000),
-    });
-    if (r.ok) return r.json();
-    if (r.status === 402) throw Object.assign(new Error("free tier limit"), { status: 429 });
-    if (r.status !== 429 && r.status < 500) throw Object.assign(new Error(`free ${r.status}: ${(await r.text()).slice(0, 200)}`), { status: r.status });
-    await new Promise((res) => setTimeout(res, 2500 * (attempt + 1)));
+// Try the preferred model first; on overload (429/5xx) or timeout move to the next one.
+// `state.model` sticks to the model that worked so one conversation stays on one model.
+async function freeCall(body, state) {
+  const order = state.model ? [state.model, ...FREE_MODELS.filter((m) => m !== state.model)] : FREE_MODELS;
+  let last;
+  for (const model of order) {
+    try {
+      const r = await fetch(FREE_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(FREE_KEY ? { authorization: `Bearer ${FREE_KEY}` } : {}) },
+        body: JSON.stringify({ ...body, model }),
+        signal: AbortSignal.timeout(18000),
+      });
+      if (r.ok) { state.model = model; return r.json(); }
+      if (r.status === 402) throw Object.assign(new Error("free tier limit"), { status: 429, final: true });
+      last = Object.assign(new Error(`free ${model} ${r.status}: ${(await r.text()).slice(0, 200)}`), { status: r.status });
+      if (r.status !== 429 && r.status < 500) throw Object.assign(last, { final: true });
+    } catch (e) {
+      if (e.final) throw e;
+      last = e;
+    }
   }
-  throw Object.assign(new Error("free provider busy"), { status: 429 });
+  throw Object.assign(last || new Error("free provider busy"), { status: last?.status === 429 || last?.name === "TimeoutError" ? 429 : 502 });
 }
 
 async function askFree(history, ctx, lang) {
   const msgs = [{ role: "system", content: systemPrompt({ ...ctx, lang }) }, ...history];
-  const used = [];
+  const used = [], st = {};
   try {
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-      const j = await freeCall({ model: FREE_MODEL, messages: msgs, tools: FREE_TOOLS, tool_choice: round < MAX_TOOL_ROUNDS ? "auto" : "none" });
+      const t0 = Date.now();
+      const j = await freeCall({ messages: msgs, tools: FREE_TOOLS, tool_choice: round < MAX_TOOL_ROUNDS ? "auto" : "none", ...(FREE_KEY ? { reasoning_effort: process.env.AI_REASONING || "low" } : {}) }, st);
+      if (process.env.AI_DEBUG) console.log("llm round", round, Date.now() - t0, "ms");
       const msg = j.choices?.[0]?.message;
       if (!msg) throw new Error("empty response");
       const calls = msg.tool_calls || [];
@@ -217,7 +231,9 @@ async function askFree(history, ctx, lang) {
           let out;
           try {
             const args = JSON.parse(c.function?.arguments || "{}");
+            const t1 = Date.now();
             out = JSON.stringify(await runTool(c.function?.name, args, lang));
+            if (process.env.AI_DEBUG) console.log("tool", c.function?.name, JSON.stringify(args), Date.now() - t1, "ms", out.length, "chars");
           } catch (e) { out = `Error: ${e.message}`; }
           return { role: "tool", tool_call_id: c.id, content: out };
         }));
@@ -225,7 +241,7 @@ async function askFree(history, ctx, lang) {
         continue;
       }
       const text = clean(msg.content);
-      return json({ reply: text || null, tools: used, provider: "free" });
+      return json({ reply: text || null, tools: used, model: st.model });
     }
     return json({ error: "too_many_steps" }, 500);
   } catch (e) {

@@ -2,15 +2,30 @@
   "redirects": [
     {
       "source": "/",
-      "has": [{ "type": "host", "value": "pogoda-weather.vercel.app" }],
+      "has": [
+        {
+          "type": "host",
+          "value": "pogoda-weather.vercel.app"
+        }
+      ],
       "destination": "https://gighavo.vercel.app/",
       "permanent": true
     },
     {
       "source": "/:path*",
-      "has": [{ "type": "host", "value": "pogoda-weather.vercel.app" }],
+      "has": [
+        {
+          "type": "host",
+          "value": "pogoda-weather.vercel.app"
+        }
+      ],
       "destination": "https://gighavo.vercel.app/:path*",
       "permanent": true
     }
-  ]
+  ],
+  "functions": {
+    "api/ask.js": {
+      "maxDuration": 60
+    }
+  }
 }
