@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Погода — прогноз в реальном времени</title>
+  <meta name="description" content="Актуальная погода и прогноз на 7 дней для любого города мира." />
+  <meta name="theme-color" content="#1e3c72" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='26' cy='24' r='12' fill='%23FFD25A'/%3E%3Cpath d='M18 50h28a10 10 0 0 0 0-20 14 14 0 0 0-26-4A12 12 0 0 0 18 50z' fill='%23fff'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body data-theme="clear-day">
+  <div class="sky" aria-hidden="true"><div class="particles" id="particles"></div></div>
+
+  <header class="top">
+    <a class="brand" href="/" aria-label="Погода — на главную">
+      <span class="brand-icon" id="brandIcon"></span>
+      <span>Погода</span>
+    </a>
+
+    <div class="search" role="search">
+      <svg class="search-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="searchInput" type="search" placeholder="Найти город…" autocomplete="off" aria-label="Поиск города" />
+      <ul class="suggest" id="suggest" role="listbox" hidden></ul>
+    </div>
+
+    <button class="icon-btn" id="locateBtn" title="Моё местоположение" aria-label="Определить моё местоположение">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/></svg>
+    </button>
+  </header>
+
+  <main class="layout">
+    <section class="col-main">
+      <article class="card hero" id="hero" aria-live="polite">
+        <div class="hero-top">
+          <div>
+            <h1 class="city" id="cityName">Загрузка…</h1>
+            <p class="muted" id="cityMeta">&nbsp;</p>
+          </div>
+          <button class="fav-btn" id="favBtn" aria-pressed="false" title="Добавить в избранное">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.3 5.8 21l1.6-7L2 9.3l7.1-.6L12 2l2.9 6.7 7.1.6-5.4 4.7 1.6 7z"/></svg>
+            <span>В избранное</span>
+          </button>
+        </div>
+        <div class="hero-body">
+          <div class="hero-icon" id="heroIcon"></div>
+          <div>
+            <div class="temp" id="temp">--°</div>
+            <div class="cond" id="cond">&nbsp;</div>
+            <div class="muted" id="feels">&nbsp;</div>
+          </div>
+        </div>
+        <p class="summary" id="summary">&nbsp;</p>
+      </article>
+
+      <section class="card">
+        <h2 class="card-title">Почасовой прогноз</h2>
+        <div class="hourly" id="hourly"></div>
+      </section>
+
+      <section class="details" id="details"></section>
+    </section>
+
+    <aside class="col-side">
+      <section class="card">
+        <h2 class="card-title">Прогноз на 7 дней</h2>
+        <ul class="daily" id="daily"></ul>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">Избранные города</h2>
+        <ul class="chips" id="favorites"><li class="muted small">Нажмите ★, чтобы сохранить город</li></ul>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">Популярно сейчас</h2>
+        <ul class="chips" id="popular"><li class="muted small">Загрузка…</li></ul>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="foot muted small">
+    Данные: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · обновлено <span id="updated">—</span>
+  </footer>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
