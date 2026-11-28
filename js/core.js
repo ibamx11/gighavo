@@ -37,7 +37,7 @@ export async function rpc(fn, args) {
 }
 
 // ---------- units ----------
-let unit = store.get("unit", "C");
+let unit = new URLSearchParams(location.search).get("unit") === "F" ? "F" : store.get("unit", "C");
 export const getUnit = () => unit;
 export const setUnit = (u) => { unit = u === "F" ? "F" : "C"; store.set("unit", unit); };
 /** convert a Celsius value to the selected unit */
@@ -254,7 +254,36 @@ export async function geocode(q) {
   const r = await fetch(u);
   if (!r.ok) return [];
   const j = await r.json();
-  return (j.results || []).map((x) => ({ name: x.name, country: x.country || "", admin: x.admin1 || "", lat: x.latitude, lon: x.longitude }));
+  return (j.results || []).map((x) => ({ name: x.name, country: x.country || "", admin: x.admin1 || "", lat: x.latitude, lon: x.longitude, gid: x.id, lang }));
+}
+
+// ---------- city names in the current language ----------
+const locCache = new Map();
+/** Returns a copy of `city` whose name/country are in the current UI language (uses the GeoNames id when known). */
+export function localizeCity(city) {
+  if (!city || !city.name || city.lang === lang) return Promise.resolve(city);
+  const key = `${lang}|${city.gid || ""}|${(+city.lat).toFixed(2)},${(+city.lon).toFixed(2)}|${city.name}`;
+  if (!locCache.has(key)) locCache.set(key, (async () => {
+    try {
+      let id = city.gid;
+      if (!id) {
+        const src = /[Ѐ-ӿ]/.test(city.name) ? "ru" : city.lang || "en";
+        const s = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city.name)}&count=10&language=${src}&format=json`)).json();
+        const best = (s.results || []).map((x) => ({ x, d: Math.hypot(x.latitude - city.lat, x.longitude - city.lon) })).sort((a, b) => a.d - b.d)[0];
+        if (best && best.d < 0.35) id = best.x.id;
+      }
+      if (!id) return { ...city, lang };
+      const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/get?id=${id}&language=${lang}`)).json();
+      return g?.name ? { ...city, gid: id, name: g.name, country: g.country || city.country, admin: g.admin1 || "", lang } : { ...city, gid: id, lang };
+    } catch { return city; }
+  })());
+  return locCache.get(key);
+}
+/** Replace text of elements marked data-loc-i with the localized name of items[i] (async, non-blocking). */
+export function localizeNames(root, items) {
+  items.forEach((c, i) => localizeCity(c).then((lc) => {
+    root.querySelectorAll(`[data-loc-i="${i}"]`).forEach((el) => { if (lc?.name) el.textContent = lc.name; });
+  }));
 }
 export async function reverseGeocode(lat, lon) {
   try {

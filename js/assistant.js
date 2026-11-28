@@ -63,7 +63,7 @@ async function ask(text) {
   }
 }
 
-function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px"; }
+function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 120) + "px"; input.classList.toggle("scroll", input.scrollHeight > 120); }
 
 function open(on) {
   root.classList.toggle("open", on);

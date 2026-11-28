@@ -706,3 +706,30 @@ body.is-loading .view { opacity: .6; }
   .ai-panel { right: 8px; left: 8px; width: auto; bottom: 86px; height: calc(100vh - 170px); }
   .vs-big { font-size: 36px; }
 }
+
+/* ================= v5: fixes ================= */
+/* chat input: no scrollbar arrows until it really overflows */
+.ai-form textarea { overflow-y: hidden; line-height: 1.4; }
+.ai-form textarea.scroll { overflow-y: auto; }
+/* phones: 7 tabs → icons only, the active tab shows its label */
+@media (max-width: 600px) {
+  .bottom-tabs a { flex: 1 1 0; }
+  .bottom-tabs a span { display: none; }
+  .bottom-tabs a.active { flex: 2.2 1 0; flex-direction: row; gap: 6px; font-size: 12px; }
+  .bottom-tabs a.active span { display: block; overflow: visible; max-width: none; }
+  .bottom-tabs a svg { width: 22px; height: 22px; }
+}
+/* wind map */
+.wind-canvas { position: absolute; inset: 0; z-index: 450; pointer-events: none; }
+.wind-status { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 460; padding: 6px 14px; border-radius: 999px; background: rgba(10,16,34,.8); font-size: 13px; font-weight: 700; }
+.wind-legend { align-items: center; padding: 12px 6px 6px; gap: 6px; }
+.wind-legend i { width: 22px; height: 8px; border-radius: 4px; margin: 0; }
+#mapSeg button[aria-selected="true"] { background: #fff; color: #1b2a4a; }
+/* voice button while speaking */
+#voiceBtn.on { background: var(--accent); border-color: var(--accent); }
+#voiceBtn.on svg { stroke: #1b2a4a; }
+#voiceBtn .wave { transition: opacity .3s; }
+#voiceBtn.on .wave { animation: wave 1s ease-in-out infinite; }
+@keyframes wave { 50% { opacity: .2; } }
+.settings .install-btn + .install-btn { margin-top: 0; }
+@media (max-width: 600px) { .hero-actions { gap: 6px; } .hero-actions .icon-btn.small { width: 36px; height: 36px; } .hero-actions .icon-btn svg { width: 18px; height: 18px; } }

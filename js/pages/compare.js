@@ -1,4 +1,4 @@
-import { t, esc, fmtT, conv, wmo, icon, round, fetchWeather, geocode, store, sameCity, dayName, toast } from "../core.js";
+import { t, esc, fmtT, conv, wmo, icon, round, fetchWeather, geocode, store, sameCity, dayName, toast, localizeCity, localizeNames } from "../core.js";
 import { lang } from "../i18n.js";
 import { lineChart } from "../charts.js";
 
@@ -51,7 +51,7 @@ export default {
         return `<article class="card cmp-card tilt" style="--i:${i};--c:${COLORS[i]}">
           <div class="glare"></div>
           <button class="x" data-del="${i}" aria-label="${esc(t("remove"))} ${esc(c.name)}">×</button>
-          <div class="cmp-name depth-1"><i></i>${esc(c.name)}<small>${esc(c.country || "")}</small></div>
+          <div class="cmp-name depth-1"><i></i><span data-loc-i="${i}">${esc(c.name)}</span><small>${esc(c.country || "")}</small></div>
           <div class="cmp-main depth-2"><span class="cmp-ico depth-3">${icon(cur.weather_code, cur.is_day, true)}</span><span class="cmp-t">${fmtT(cur.temperature_2m)}</span></div>
           <div class="muted">${esc(wmo(cur.weather_code)[0])}</div>
           <dl class="cmp-facts">
@@ -64,6 +64,7 @@ export default {
         </article>`;
       }).join("") + (list.length < MAX ? `<button class="card cmp-card cmp-empty" id="cmpPlus"><span>＋</span>${t("add_city")}</button>` : "");
 
+      localizeNames(grid, list);
       const ok = data.map((w, i) => [w, i]).filter(([w]) => w);
       const labels = ok.length ? ok[0][0].daily.time.slice(0, 7).map((tm, i) => dayName(tm, i, true)) : [];
       root.querySelector("#cmpChart").innerHTML = ok.length ? lineChart({

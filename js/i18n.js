@@ -296,6 +296,25 @@ const S = {
   show: ["Показать", "Show", "Ko‘rsatish"],
   no_archive: ["Нет данных за эту дату", "No data for this date", "Bu sana uchun ma’lumot yo‘q"],
 
+  // ---- v5: wind map, voice, image card, widget ----
+  mode_radar: ["Осадки", "Rain", "Yog‘in"],
+  mode_wind: ["Ветер", "Wind", "Shamol"],
+  wind_title: ["Живая карта ветра", "Live wind map", "Jonli shamol xaritasi"],
+  wind_sub: ["Частицы текут по реальному ветру прямо сейчас. Цвет — скорость.", "Particles follow the real wind right now. Colour shows speed.", "Zarrachalar hozirgi haqiqiy shamol bo‘ylab oqadi. Rang — tezlik."],
+  wind_loading: ["Загружаю ветер…", "Loading wind…", "Shamol yuklanmoqda…"],
+  calm: ["Штиль", "Calm", "Shamolsiz"],
+  strong: ["Сильный", "Strong", "Kuchli"],
+  voice: ["Озвучить прогноз", "Read the forecast aloud", "Prognozni ovoz bilan o‘qish"],
+  voice_text: ["{city}. Сейчас {t}, {cond}. Ощущается как {f}. {sum}", "{city}. It's {t} now, {cond}. Feels like {f}. {sum}", "{city}. Hozir {t}, {cond}. {f} kabi seziladi. {sum}"],
+  voice_na: ["Ваш браузер не умеет читать вслух", "Your browser can't read aloud", "Brauzeringiz ovoz bilan o‘qiy olmaydi"],
+  card: ["Картинка для соцсетей", "Share as image", "Rasm sifatida ulashish"],
+  card_saved: ["Картинка сохранена", "Image saved", "Rasm saqlandi"],
+  card_link: ["Прогноз на gighavo.vercel.app", "Forecast at gighavo.vercel.app", "Prognoz: gighavo.vercel.app"],
+  widget: ["Виджет для вашего сайта", "Widget for your website", "Saytingiz uchun vidjet"],
+  widget_hint: ["Код вставки для текущего города", "Embed code for the current city", "Joriy shahar uchun joylash kodi"],
+  widget_copied: ["Код виджета скопирован — вставьте его на свой сайт", "Widget code copied — paste it into your site", "Vidjet kodi nusxalandi — saytingizga joylang"],
+  w_more: ["Подробнее на GigHavo →", "More on GigHavo →", "GigHavo’da batafsil →"],
+
   // ---- weather codes ----
   wmo_0: ["Ясно", "Clear sky", "Ochiq osmon"],
   wmo_1: ["Преимущественно ясно", "Mainly clear", "Asosan ochiq"],
@@ -341,6 +360,8 @@ export const LANGS = [
 ];
 
 function detect() {
+  const q = new URLSearchParams(location.search).get("lang");
+  if (q && IDX[q] != null) return q;
   try { const s = JSON.parse(localStorage.getItem("lang")); if (IDX[s] != null) return s; } catch {}
   const n = (navigator.language || "ru").toLowerCase();
   if (n.startsWith("uz")) return "uz";

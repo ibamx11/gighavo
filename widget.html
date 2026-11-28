@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GigHavo widget</title>
+  <link rel="preconnect" href="https://api.open-meteo.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root { --bg1: #1f6fe0; --bg2: #4fb3f6; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body { font-family: "Manrope", system-ui, sans-serif; color: #fff; background: linear-gradient(150deg, var(--bg1), var(--bg2)); overflow: hidden; }
+    body.night { --bg1: #0b1026; --bg2: #2a3770; }
+    body.rain { --bg1: #233446; --bg2: #4d6a83; }
+    body.snow { --bg1: #6d8bb0; --bg2: #b3c7dc; }
+    body.cloud { --bg1: #4a6585; --bg2: #8aa0b8; }
+    a.w { display: flex; flex-direction: column; justify-content: space-between; height: 100%; padding: 14px 16px; color: inherit; text-decoration: none; }
+    .top { display: flex; align-items: center; gap: 10px; }
+    .ico { width: 64px; height: 64px; flex-shrink: 0; animation: f 5s ease-in-out infinite; }
+    @keyframes f { 50% { transform: translateY(-4px); } }
+    .t { font-size: 44px; font-weight: 800; line-height: 1; letter-spacing: -.03em; }
+    .c { font-weight: 700; font-size: 14px; opacity: .9; }
+    .city { font-weight: 800; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .days { display: flex; justify-content: space-between; gap: 4px; background: rgba(255,255,255,.14); border-radius: 14px; padding: 8px 6px; }
+    .d { display: flex; flex-direction: column; align-items: center; font-size: 12px; font-weight: 700; flex: 1; }
+    .d .i { width: 28px; height: 28px; }
+    .d small { opacity: .75; font-weight: 600; }
+    .brand { display: flex; justify-content: space-between; font-size: 11px; opacity: .85; font-weight: 700; }
+    .brand b span { color: #ffd25a; }
+    .err { padding: 20px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <a class="w" id="w" target="_blank" rel="noopener"><div class="err">…</div></a>
+  <script type="module" src="js/widget.js"></script>
+</body>
+</html>

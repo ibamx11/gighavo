@@ -1,9 +1,10 @@
 import {
   $, t, defaultCity, store, deviceId, rpc, esc, fmtT, icon, toast, sameCity, setTheme, getUnit, setUnit,
-  fetchWeather, fetchAir, geocode, reverseGeocode, state, emit, onChange, reduceMotion,
+  fetchWeather, fetchAir, geocode, reverseGeocode, localizeCity, localizeNames, state, emit, onChange, reduceMotion,
 } from "./core.js";
 import { lang, setLang, applyStatic, LANGS } from "./i18n.js";
 import { initTilt, initParallax } from "./fx.js";
+import { speak, shareCard, widgetCode } from "./extras.js";
 import now from "./pages/now.js";
 import forecast from "./pages/forecast.js";
 import mapPage from "./pages/map.js";
@@ -47,8 +48,9 @@ async function toggleFavorite() {
 function renderFavorites(ul) {
   const favs = state.favorites;
   if (!favs.length) { ul.innerHTML = `<li class="muted small">${t("fav_empty")}</li>`; return; }
-  ul.innerHTML = favs.map((f, i) => `<li class="chip" style="--i:${i}"><button class="go" data-i="${i}">${esc(f.name)}</button>
+  ul.innerHTML = favs.map((f, i) => `<li class="chip" style="--i:${i}"><button class="go" data-i="${i}" data-loc-i="${i}">${esc(f.name)}</button>
     <span class="tmp" data-tmp="${i}"></span><button class="x" data-del="${i}" aria-label="${esc(t("remove"))} ${esc(f.name)}">×</button></li>`).join("");
+  localizeNames(ul, favs);
   favs.forEach(async (f, i) => {
     try { const w = await fetchWeather(f.lat, f.lon); const el = ul.querySelector(`[data-tmp="${i}"]`); if (el) el.textContent = fmtT(w.current.temperature_2m); } catch {}
   });
@@ -66,14 +68,24 @@ function renderFavorites(ul) {
   };
 }
 async function loadPopular() {
-  try { popularRows = (await rpc("top_cities", { p_limit: 8 })) || []; } catch { popularRows = null; }
+  try {
+    const rows = (await rpc("top_cities", { p_limit: 12 })) || [];
+    // merge spellings of the same place (e.g. two names for one city)
+    popularRows = [];
+    for (const r of rows) {
+      const twin = popularRows.find((p) => Math.abs(p.lat - r.lat) < 0.3 && Math.abs(p.lon - r.lon) < 0.3);
+      if (twin) twin.cnt += r.cnt; else popularRows.push({ ...r });
+    }
+    popularRows = popularRows.sort((a, b) => b.cnt - a.cnt).slice(0, 8);
+  } catch { popularRows = null; }
   const ul = document.getElementById("popular");
   if (ul) renderPopular(ul);
 }
 function renderPopular(ul) {
   if (popularRows === null) { ul.innerHTML = `<li class="muted small">${t("unavailable")}</li>`; return; }
   if (!popularRows.length) { ul.innerHTML = `<li class="muted small">${t("popular_empty")}</li>`; return; }
-  ul.innerHTML = popularRows.map((r, i) => `<li class="chip plain" style="--i:${i}"><button class="go" data-pop="${i}">${esc(r.name)}</button></li>`).join("");
+  ul.innerHTML = popularRows.map((r, i) => `<li class="chip plain" style="--i:${i}"><button class="go" data-pop="${i}" data-loc-i="${i}">${esc(r.name)}</button></li>`).join("");
+  localizeNames(ul, popularRows);
   ul.onclick = (e) => {
     const b = e.target.closest("[data-pop]");
     if (!b) return;
@@ -106,7 +118,7 @@ function cityFromHash() {
   return { name: (p.get("n") || t("map_point")).slice(0, 80), country: (p.get("c") || "").slice(0, 80), admin: "", lat, lon };
 }
 
-const ctx = { toggleFavorite, renderFavorites, renderPopular, share, loadCity: (...a) => loadCity(...a), prevTemp: null };
+const ctx = { toggleFavorite, renderFavorites, renderPopular, share, speak, shareCard: () => shareCard().catch(() => toast(t("load_fail"))), loadCity: (...a) => loadCity(...a), prevTemp: null };
 
 // ---------- router ----------
 function route() { const p = location.hash.replace(/^#/, "").split("?")[0] || "/"; return ROUTES[p] ? p : "/"; }
@@ -160,8 +172,9 @@ async function loadCity(city, { log = false } = {}) {
   const token = ++loadToken;
   document.body.classList.add("is-loading");
   try {
-    const [w, a] = await Promise.all([fetchWeather(city.lat, city.lon), fetchAir(city.lat, city.lon)]);
+    const [w, a, lc] = await Promise.all([fetchWeather(city.lat, city.lon), fetchAir(city.lat, city.lon), localizeCity(city)]);
     if (token !== loadToken) return;
+    city = lc || city;
     state.city = city; state.weather = w; state.air = a;
     store.set("lastCity", city);
     setTheme(w.current.weather_code, w.current.is_day);
@@ -248,13 +261,18 @@ panel.addEventListener("click", (e) => {
   if (l && l.dataset.lang !== lang) {
     setLang(l.dataset.lang);
     renderSettings(); moveIndicator(); stampUpdated(); relabel();
-    render({ transition: true, force: true });
+    localizeCity(state.city).then((c) => { if (c) { state.city = c; store.set("lastCity", c); } render({ transition: true, force: true }); });
   } else if (u && u.dataset.unit !== getUnit()) {
     setUnit(u.dataset.unit); ctx.prevTemp = null;
     renderSettings(); render({ force: true });
   }
 });
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; if (!panel.hidden) renderSettings(); });
+$("widgetBtn").addEventListener("click", async () => {
+  if (!state.city) return;
+  const code = widgetCode(getUnit());
+  try { await navigator.clipboard.writeText(code); toast(t("widget_copied")); } catch { prompt(t("widget"), code); }
+});
 $("installBtn").addEventListener("click", async () => {
   if (!installEvt) return;
   installEvt.prompt();
@@ -271,6 +289,9 @@ addEventListener("scroll", () => document.body.classList.toggle("scrolled", scro
 setInterval(() => { if (state.city && !document.hidden) loadCity(state.city); }, 10 * 60 * 1000);
 
 // ---------- init ----------
+// never keep the splash longer than 3.5 s, even on a slow network
+setTimeout(() => document.body.classList.add("ready"), 3500);
+
 (async function init() {
   applyStatic();
   updateNav();

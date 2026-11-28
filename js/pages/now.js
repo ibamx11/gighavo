@@ -111,6 +111,8 @@ export default {
             <div class="depth-1"><h1 class="city">${esc(city.name)}</h1>
               <p class="muted">${esc([city.admin && city.admin !== city.name ? city.admin : "", city.country, t("local_time", { t: hhmm(c.time) })].filter(Boolean).join(" · "))}</p></div>
             <div class="hero-actions depth-1">
+              <button class="icon-btn small" id="voiceBtn" title="${esc(t("voice"))}" aria-label="${esc(t("voice"))}"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
+              <button class="icon-btn small" id="cardBtn" title="${esc(t("card"))}" aria-label="${esc(t("card"))}"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/></svg></button>
               <button class="icon-btn small" id="shareBtn" title="${esc(t("share"))}" aria-label="${esc(t("share"))}">${ICO.share}</button>
               <button class="fav-btn" id="favBtn" aria-pressed="${isFav}" title="${esc(t(isFav ? "fav_in" : "fav_add"))}">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.3 5.8 21l1.6-7L2 9.3l7.1-.6L12 2l2.9 6.7 7.1.6-5.4 4.7 1.6 7z"/></svg>
@@ -158,6 +160,9 @@ export default {
     ctx.prevTemp = conv(c.temperature_2m);
     root.querySelector("#favBtn").addEventListener("click", ctx.toggleFavorite);
     root.querySelector("#shareBtn").addEventListener("click", ctx.share);
+    const vb = root.querySelector("#voiceBtn");
+    vb.addEventListener("click", () => ctx.speak(vb));
+    root.querySelector("#cardBtn").addEventListener("click", ctx.shareCard);
     ctx.renderFavorites(root.querySelector("#favorites"));
     ctx.renderPopular(root.querySelector("#popular"));
   },

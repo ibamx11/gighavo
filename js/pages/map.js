@@ -1,5 +1,7 @@
 import { t, esc, fmtT, wmo, icon, fetchWeather, reverseGeocode, toast } from "../core.js";
 import { locale } from "../i18n.js";
+import { store } from "../core.js";
+import { createWindLayer, windLegend } from "../wind.js";
 
 let leafletReady;
 function loadLeaflet() {
@@ -18,6 +20,7 @@ function loadLeaflet() {
   return leafletReady;
 }
 
+let wind = null, mode = "radar";
 let map, cityMarker, frames = [], layers = [], pos = 0, timer = null, ui = {};
 
 const fmtFrame = (ts) => new Date(ts * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
@@ -47,7 +50,7 @@ async function loadRadar() {
     }).addTo(map));
     ui.range.max = frames.length - 1;
     show((j.radar?.past || []).length - 1);
-    play(true);
+    if (mode === "radar") play(true); else layers.forEach((l) => l.setOpacity(0));
   } catch {
     ui.time.textContent = t("radar_na");
   }
@@ -57,15 +60,21 @@ export default {
   title: "tab_map",
   async render(root, st, ctx) {
     root.innerHTML = `
-    <div class="page-head"><h1>${t("map_title")}</h1><p class="muted">${t("map_sub")}</p></div>
+    <div class="page-head"><h1 id="mapTitle">${t("map_title")}</h1>
+      <div class="seg" role="tablist" id="mapSeg">
+        <button role="tab" data-mode="radar">🌧️ ${t("mode_radar")}</button>
+        <button role="tab" data-mode="wind">💨 ${t("mode_wind")}</button>
+      </div>
+      <p class="muted" id="mapSub">${t("map_sub")}</p></div>
     <section class="card map-card">
-      <div id="map" class="map"><div class="map-loading">${t("map_loading")}</div></div>
-      <div class="radar-bar">
+      <div id="map" class="map"><div class="map-loading">${t("map_loading")}</div><div class="wind-status" id="windStatus" hidden></div></div>
+      <div id="radarUi"><div class="radar-bar">
         <button class="icon-btn small" id="rPlay" aria-label="${esc(t("pause"))}"><svg viewBox="0 0 24 24"><path class="pl" d="M8 5v14l11-7z"/><path class="pa" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
         <input type="range" id="rRange" min="0" max="0" value="0" aria-label="${esc(t("radar_time"))}" />
         <span class="r-time" id="rTime">—</span>
       </div>
-      <div class="legend radar-legend"><span>${t("light")}</span><i class="grad"></i><span>${t("heavy")}</span></div>
+      <div class="legend radar-legend"><span>${t("light")}</span><i class="grad"></i><span>${t("heavy")}</span></div></div>
+      <div id="windUi" hidden><div class="legend wind-legend"><span>${t("calm")}</span>${windLegend().map(([c, v]) => `<i style="background:${c}" title="≤ ${v} ${t("ms")}"></i>`).join("")}<span>${t("strong")}</span><span class="muted small">${t("ms")}: 1 · 3 · 5 · 8 · 11 · 15 · 20+</span></div></div>
     </section>`;
     ui = { play: root.querySelector("#rPlay"), range: root.querySelector("#rRange"), time: root.querySelector("#rTime") };
     ui.play.addEventListener("click", () => play(!timer));
@@ -74,14 +83,28 @@ export default {
     try { await loadLeaflet(); } catch { root.querySelector(".map-loading").textContent = t("map_fail"); return; }
     if (!root.isConnected || !root.querySelector("#map")) return;
     const el = root.querySelector("#map");
-    el.innerHTML = "";
+    el.querySelector(".map-loading")?.remove();
     map = L.map(el, { zoomControl: true, worldCopyJump: true }).setView([st.city.lat, st.city.lon], 6);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 12, className: "base-tiles",
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
     this.update(st);
-    loadRadar();
+    const status = root.querySelector("#windStatus");
+    wind = createWindLayer(map, { onStatus: (s) => { status.hidden = s === "ready"; status.textContent = s === "error" ? t("load_fail") : t("wind_loading"); } });
+    const setMode = (m) => {
+      mode = m; store.set("mapMode", m);
+      root.querySelectorAll("#mapSeg button").forEach((b) => b.setAttribute("aria-selected", b.dataset.mode === m));
+      root.querySelector("#radarUi").hidden = m !== "radar";
+      root.querySelector("#windUi").hidden = m !== "wind";
+      root.querySelector("#mapTitle").textContent = t(m === "wind" ? "wind_title" : "map_title");
+      root.querySelector("#mapSub").textContent = t(m === "wind" ? "wind_sub" : "map_sub");
+      if (m === "wind") { play(false); layers.forEach((l) => l.setOpacity(0)); wind.start(); }
+      else { wind.stop(); status.hidden = true; if (frames.length) { show(pos); play(true); } }
+    };
+    root.querySelectorAll("#mapSeg button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+    mode = store.get("mapMode", "radar");
+    loadRadar().then(() => setMode(mode));
 
     map.on("click", async (e) => {
       const { lat, lng } = e.latlng;
@@ -110,6 +133,7 @@ export default {
   },
   destroy() {
     if (ui.play) play(false);
+    if (wind) { wind.destroy(); wind = null; }
     if (map) { map.remove(); map = null; }
     cityMarker = null; layers = []; frames = [];
   },
